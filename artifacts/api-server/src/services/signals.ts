@@ -30,7 +30,31 @@ function checkCandleConfirmation(
   const hi = zone.priceHigh ?? zone.priceLevel * 1.001;
   const lo = zone.priceLow  ?? zone.priceLevel * 0.999;
 
-  // Walk recent candles newest-first (last 3).
+  // ── Engulfing candle (strongest — check first) ───────────────────────
+  // Current candle's body must overlap the zone AND fully engulf the prior body.
+  const curr = candles[candles.length - 1];
+  const prev = candles[candles.length - 2];
+  const currRange = curr.high - curr.low;
+  if (currRange >= 1e-8 && curr.low <= hi && curr.high >= lo) {
+    if (
+      zone.side === "bullish" &&
+      curr.close > curr.open &&
+      curr.close > prev.open &&
+      curr.open  < prev.close
+    ) {
+      return { confirmed: true, label: "Bullish Engulfing" };
+    }
+    if (
+      zone.side === "bearish" &&
+      curr.close < curr.open &&
+      curr.close < prev.open &&
+      curr.open  > prev.close
+    ) {
+      return { confirmed: true, label: "Bearish Engulfing" };
+    }
+  }
+
+  // Walk recent candles newest-first (last 3) for pin bar / body bar.
   const recent = candles.slice(-3).reverse();
 
   for (const c of recent) {
@@ -64,6 +88,55 @@ function checkCandleConfirmation(
   }
 
   return { confirmed: false, label: null };
+}
+
+// ─────────────────────────────────────────
+// RSI (14-period, Wilder smoothing approximation)
+//
+// Uses a simple rolling average over the last `period` changes rather than
+// Wilder's full EMA — accurate enough for a confidence nudge and much cheaper.
+// Returns 50 (neutral) when there are insufficient candles.
+// ─────────────────────────────────────────
+
+function calculateRSI(candles: Candle[], period = 14): number {
+  if (candles.length < period + 1) return 50;
+  const slice = candles.slice(-(period + 1));
+  let gains = 0;
+  let losses = 0;
+  for (let i = 1; i < slice.length; i++) {
+    const diff = slice[i].close - slice[i - 1].close;
+    if (diff > 0) gains  +=  diff;
+    else          losses += -diff;
+  }
+  const avgGain = gains  / period;
+  const avgLoss = losses / period;
+  if (avgLoss === 0) return 100;
+  return 100 - 100 / (1 + avgGain / avgLoss);
+}
+
+// ─────────────────────────────────────────
+// LIQUIDITY SWEEP DETECTION
+//
+// An ICT "stop hunt": price dips below recent swing lows (for a demand zone)
+// or spikes above recent swing highs (for a supply zone) on the latest candle,
+// then closes back in the opposite direction. This indicates smart-money
+// absorbed liquidity before the real move, making the zone more reliable.
+// ─────────────────────────────────────────
+
+function checkLiquiditySweep(candles: Candle[], zone: Zone): boolean {
+  if (candles.length < 12) return false;
+  const lookback = candles.slice(-11, -1); // prior 10 candles (exclude last)
+  const last     = candles[candles.length - 1];
+
+  if (zone.side === "bullish") {
+    const recentLow = Math.min(...lookback.map((c) => c.low));
+    // Last candle wicked below the prior lows then closed back above them.
+    return last.low < recentLow && last.close > recentLow;
+  } else {
+    const recentHigh = Math.max(...lookback.map((c) => c.high));
+    // Last candle wicked above the prior highs then closed back below them.
+    return last.high > recentHigh && last.close < recentHigh;
+  }
 }
 
 // ─────────────────────────────────────────

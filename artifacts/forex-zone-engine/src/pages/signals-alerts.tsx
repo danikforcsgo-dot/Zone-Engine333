@@ -290,7 +290,7 @@ export default function SignalsAlerts() {
                               </span>
                             )}
                           </div>
-                          <p className="text-xs text-gray-500 truncate max-w-md">{signal.description}</p>
+                          <p className="text-xs text-gray-500 max-w-xl leading-relaxed">{signal.description}</p>
                           {currentPrice !== undefined && (
                             <div className="flex items-center gap-3 mt-1.5">
                               <span className="text-xs text-gray-600">Current:</span>

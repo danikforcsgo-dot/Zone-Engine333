@@ -291,7 +291,7 @@ export class ScannerService {
     fallbackSession: string,
     htfBias: string,
   ): StoredSignal {
-    const reasonText = ts.reasons.slice(0, 3).join(" | ");
+    const reasonText = ts.reasons.join(" | ");
     const description =
       `${reasonText} | HTF ${htfBias} | RR ${ts.riskReward} | ` +
       `Probability: ${ts.confidence}%`;

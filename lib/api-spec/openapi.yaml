@@ -3,20 +3,31 @@ info:
   # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: Forex Zone Trader API
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: pairs
+    description: Currency pair operations
+  - name: zones
+    description: Zone operations
+  - name: signals
+    description: Signal operations
+  - name: journal
+    description: Trade journal operations
+  - name: alerts
+    description: Alert operations
+  - name: scanner
+    description: Automatic pair scanning operations
 paths:
   /healthz:
     get:
       operationId: healthCheck
       tags: [health]
       summary: Health check
-      description: Returns server health status
       responses:
         "200":
           description: Healthy
@@ -24,7 +35,291 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /pairs:
+    get:
+      operationId: getPairs
+      tags: [pairs]
+      summary: Get all currency pairs
+      responses:
+        "200":
+          description: List of currency pairs
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Pair"
+
+  /zones:
+    get:
+      operationId: getZones
+      tags: [zones]
+      summary: Get all zones
+      parameters:
+        - $ref: "#/components/parameters/TargetRR"
+        - $ref: "#/components/parameters/SlPct"
+      responses:
+        "200":
+          description: List of zones
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ZoneItem"
+
+  /zones/stats:
+    get:
+      operationId: getZoneBacktestStats
+      tags: [zones]
+      summary: Aggregate backtest performance by zone type
+      parameters:
+        - $ref: "#/components/parameters/TargetRR"
+        - $ref: "#/components/parameters/SlPct"
+      responses:
+        "200":
+          description: Historical hit rate and pip results by zone type
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ZoneBacktestStats"
+
+  /zones/sessions:
+    get:
+      operationId: getSessions
+      tags: [zones]
+      summary: Get current trading sessions
+      responses:
+        "200":
+          description: Session information
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionsResult"
+
+  /scanner/scan-all:
+    post:
+      operationId: scanAllPairs
+      tags: [scanner]
+      summary: Scan all pairs now and regenerate signals and alerts
+      responses:
+        "200":
+          description: Scan summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScanSummary"
+        "409":
+          description: A scan is already in progress
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: Scans are rate-limited; retry later
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error]
+                properties:
+                  error:
+                    type: string
+                  retryAfterMs:
+                    type: integer
+                    description: Milliseconds to wait before retrying
+
+  /scanner/status:
+    get:
+      operationId: getScannerStatus
+      tags: [scanner]
+      summary: Get the scanner status and last scan summary
+      responses:
+        "200":
+          description: Scanner status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScannerStatus"
+
+  /signals:
+    get:
+      operationId: getSignals
+      tags: [signals]
+      summary: Get all trading signals
+      responses:
+        "200":
+          description: List of signals
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Signal"
+
+  /signals/{id}/cancel:
+    patch:
+      operationId: cancelSignal
+      tags: [signals]
+      summary: Cancel a signal
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Signal cancelled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Signal"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /journal:
+    get:
+      operationId: getJournal
+      tags: [journal]
+      summary: Get journal entries
+      responses:
+        "200":
+          description: Journal data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JournalData"
+    post:
+      operationId: createJournalEntry
+      tags: [journal]
+      summary: Create a journal entry
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JournalEntryInput"
+      responses:
+        "201":
+          description: Created entry
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JournalEntry"
+
+  /journal/{id}:
+    delete:
+      operationId: deleteJournalEntry
+      tags: [journal]
+      summary: Delete a journal entry
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Deleted
+
+  /alerts:
+    get:
+      operationId: getAlerts
+      tags: [alerts]
+      summary: Get all alerts
+      responses:
+        "200":
+          description: List of alerts
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Alert"
+    post:
+      operationId: createAlert
+      tags: [alerts]
+      summary: Create an alert
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AlertInput"
+      responses:
+        "201":
+          description: Created alert
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Alert"
+
+  /alerts/{id}:
+    patch:
+      operationId: updateAlert
+      tags: [alerts]
+      summary: Update an alert (toggle active)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AlertUpdate"
+      responses:
+        "200":
+          description: Updated alert
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Alert"
+    delete:
+      operationId: deleteAlert
+      tags: [alerts]
+      summary: Delete an alert
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Deleted
+
 components:
+  parameters:
+    TargetRR:
+      name: targetRR
+      in: query
+      required: false
+      description: Reward-to-risk target multiple used to compute the backtest take-profit (default 2).
+      schema:
+        type: number
+        minimum: 0.5
+        maximum: 10
+        default: 2
+    SlPct:
+      name: slPct
+      in: query
+      required: false
+      description: Stop-loss size as a fraction of entry price, e.g. 0.002 = 0.2% (default 0.002).
+      schema:
+        type: number
+        minimum: 0.0005
+        maximum: 0.05
+        default: 0.002
   schemas:
     HealthStatus:
       type: object
@@ -34,3 +329,677 @@ components:
       required:
         - status
 
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+      required:
+        - error
+
+    Pair:
+      type: object
+      properties:
+        id:
+          type: string
+        symbol:
+          type: string
+        name:
+          type: string
+        price:
+          type: number
+        change:
+          type: number
+        trend:
+          type: string
+          enum: ["Bullish", "Bearish", "Neutral"]
+        zoneCount:
+          type: number
+        signalCount:
+          type: number
+        category:
+          type: string
+          enum: ["Major", "Minor"]
+        favorite:
+          type: boolean
+      required:
+        - id
+        - symbol
+        - name
+        - price
+        - change
+        - trend
+        - zoneCount
+        - signalCount
+        - category
+        - favorite
+
+    ZoneItem:
+      type: object
+      properties:
+        id:
+          type: string
+        symbol:
+          type: string
+        type:
+          type: string
+          enum: ["Supply", "Demand"]
+        timeframe:
+          type: string
+        probability:
+          type: number
+        priceHigh:
+          type: number
+        priceLow:
+          type: number
+        strength:
+          type: number
+        tests:
+          type: number
+        ageDays:
+          type: number
+        poc:
+          type: number
+        htfConfluence:
+          type: number
+        backtest:
+          $ref: "#/components/schemas/ZoneBacktest"
+      required:
+        - id
+        - symbol
+        - type
+        - timeframe
+        - probability
+        - priceHigh
+        - priceLow
+        - strength
+        - tests
+        - ageDays
+        - poc
+        - htfConfluence
+
+    ZoneBacktest:
+      type: object
+      description: Historical replay outcome for this zone over the analysed candles.
+      properties:
+        triggered:
+          type: boolean
+          description: Whether price returned to the zone entry within the window.
+        outcome:
+          type: string
+          enum: ["win", "loss", "open"]
+          description: Result after entry — hit target (win), hit stop (loss), or still open.
+        pipsGained:
+          type: number
+          description: Net pip result (negative on a loss); absent when not triggered.
+        rMultiple:
+          type: number
+          description: Realised R multiple (+targetRR on win, -1 on loss).
+      required:
+        - triggered
+
+    ZoneTypeStat:
+      type: object
+      properties:
+        type:
+          type: string
+          enum: ["Supply", "Demand"]
+        decided:
+          type: number
+          description: Closed (win or loss) backtested trades for this zone type.
+        wins:
+          type: number
+        losses:
+          type: number
+        winRate:
+          type: number
+          description: Percentage of decided trades that won.
+        netPips:
+          type: number
+          description: Total pip result across decided trades (can be negative).
+        avgPips:
+          type: number
+          description: Average pip result per decided trade.
+      required:
+        - type
+        - decided
+        - wins
+        - losses
+        - winRate
+        - netPips
+        - avgPips
+
+    IctZoneTypeStat:
+      type: object
+      description: Backtest performance for a single ICT zone structure (FVG, order block, etc.).
+      properties:
+        zoneType:
+          type: string
+          enum: ["fvg", "orderblock", "breaker", "liquidity", "supply", "demand", "bos", "choch"]
+          description: Raw ICT zone structure key.
+        label:
+          type: string
+          description: Human-readable structure name (e.g. "FVG", "Order Block").
+        decided:
+          type: number
+          description: Closed (win or loss) backtested trades for this structure.
+        wins:
+          type: number
+        losses:
+          type: number
+        winRate:
+          type: number
+          description: Percentage of decided trades that won.
+        netPips:
+          type: number
+          description: Total pip result across decided trades (can be negative).
+        avgPips:
+          type: number
+          description: Average pip result per decided trade.
+      required:
+        - zoneType
+        - label
+        - decided
+        - wins
+        - losses
+        - winRate
+        - netPips
+        - avgPips
+
+    ZoneBacktestStats:
+      type: object
+      description: Aggregate historical backtest performance grouped by zone type.
+      properties:
+        byType:
+          type: array
+          items:
+            $ref: "#/components/schemas/ZoneTypeStat"
+        byZoneType:
+          type: array
+          description: Backtest performance broken down by ICT zone structure.
+          items:
+            $ref: "#/components/schemas/IctZoneTypeStat"
+        overall:
+          type: object
+          properties:
+            decided:
+              type: number
+            wins:
+              type: number
+            winRate:
+              type: number
+            netPips:
+              type: number
+          required:
+            - decided
+            - wins
+            - winRate
+            - netPips
+      required:
+        - byType
+        - byZoneType
+        - overall
+
+    Signal:
+      type: object
+      properties:
+        id:
+          type: string
+        symbol:
+          type: string
+        direction:
+          type: string
+          enum: ["BUY", "SELL"]
+        status:
+          type: string
+          enum: ["Active", "Triggered", "Hit TP", "Hit SL", "Cancelled"]
+        session:
+          type: string
+        entry:
+          type: number
+        stopLoss:
+          type: number
+        takeProfit1:
+          type: number
+        takeProfit2:
+          type: number
+        confidence:
+          type: number
+        rr:
+          type: number
+        description:
+          type: string
+      required:
+        - id
+        - symbol
+        - direction
+        - status
+        - session
+        - entry
+        - stopLoss
+        - takeProfit1
+        - takeProfit2
+        - confidence
+        - rr
+        - description
+
+    JournalStats:
+      type: object
+      properties:
+        winRate:
+          type: number
+        trades:
+          type: number
+        wins:
+          type: number
+        losses:
+          type: number
+        totalPips:
+          type: number
+        avgRR:
+          type: number
+        tp1Hits:
+          type: number
+          description: Winning trades that reached TP1 but not TP2
+        tp2Hits:
+          type: number
+          description: Winning trades that ran on to TP2
+        tp1Rate:
+          type: number
+          description: Percentage of winning trades that stopped at TP1
+        tp2Rate:
+          type: number
+          description: Percentage of winning trades that reached TP2
+      required:
+        - winRate
+        - trades
+        - wins
+        - losses
+        - totalPips
+        - avgRR
+        - tp1Hits
+        - tp2Hits
+        - tp1Rate
+        - tp2Rate
+
+    SessionPerformance:
+      type: object
+      properties:
+        session:
+          type: string
+        winRate:
+          type: number
+        wins:
+          type: number
+        losses:
+          type: number
+        tp1Hits:
+          type: number
+          description: Winning trades in this session that stopped at TP1
+        tp2Hits:
+          type: number
+          description: Winning trades in this session that ran on to TP2
+        tp2Rate:
+          type: number
+          description: Percentage of this session's winning trades that reached TP2
+      required:
+        - session
+        - winRate
+        - wins
+        - losses
+        - tp1Hits
+        - tp2Hits
+        - tp2Rate
+
+    PairPerformance:
+      type: object
+      properties:
+        symbol:
+          type: string
+        wins:
+          type: number
+        tp1Hits:
+          type: number
+          description: Winning trades on this pair that stopped at TP1
+        tp2Hits:
+          type: number
+          description: Winning trades on this pair that ran on to TP2
+        tp2Rate:
+          type: number
+          description: Percentage of this pair's winning trades that reached TP2
+      required:
+        - symbol
+        - wins
+        - tp1Hits
+        - tp2Hits
+        - tp2Rate
+
+    PairSessionStat:
+      type: object
+      properties:
+        session:
+          type: string
+        trades:
+          type: number
+          description: Total trades on this pair in this session
+        wins:
+          type: number
+        losses:
+          type: number
+        winRate:
+          type: number
+          description: Win rate for this pair in this session
+        tp1Hits:
+          type: number
+          description: Winning trades on this pair/session that stopped at TP1
+        tp2Hits:
+          type: number
+          description: Winning trades on this pair/session that ran on to TP2
+        tp2Rate:
+          type: number
+          description: Percentage of this pair/session's winning trades that reached TP2
+      required:
+        - session
+        - trades
+        - wins
+        - losses
+        - winRate
+        - tp1Hits
+        - tp2Hits
+        - tp2Rate
+
+    PairSessionPerformance:
+      type: object
+      properties:
+        symbol:
+          type: string
+        best:
+          $ref: "#/components/schemas/PairSessionStat"
+          description: The session this pair performs strongest in
+        worst:
+          $ref: "#/components/schemas/PairSessionStat"
+          description: The session this pair performs weakest in
+      required:
+        - symbol
+        - best
+        - worst
+
+    JournalEntry:
+      type: object
+      properties:
+        id:
+          type: string
+        symbol:
+          type: string
+        direction:
+          type: string
+          enum: ["Buy", "Sell"]
+        session:
+          type: string
+        outcome:
+          type: string
+          enum: ["WIN", "LOSS"]
+        targetReached:
+          type: string
+          enum: ["TP1", "TP2", "SL"]
+          description: Which profit target (or stop-loss) the trade reached
+        entry:
+          type: number
+        exit:
+          type: number
+        rrActual:
+          type: number
+        rrPlanned:
+          type: number
+        pips:
+          type: number
+        notes:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+        createdAt:
+          type: string
+      required:
+        - id
+        - symbol
+        - direction
+        - session
+        - outcome
+        - targetReached
+        - entry
+        - exit
+        - rrActual
+        - rrPlanned
+        - pips
+        - notes
+        - tags
+        - createdAt
+
+    JournalData:
+      type: object
+      properties:
+        stats:
+          $ref: "#/components/schemas/JournalStats"
+        sessionPerformance:
+          type: array
+          items:
+            $ref: "#/components/schemas/SessionPerformance"
+        pairPerformance:
+          type: array
+          items:
+            $ref: "#/components/schemas/PairPerformance"
+        pairSessionPerformance:
+          type: array
+          items:
+            $ref: "#/components/schemas/PairSessionPerformance"
+        entries:
+          type: array
+          items:
+            $ref: "#/components/schemas/JournalEntry"
+      required:
+        - stats
+        - sessionPerformance
+        - pairPerformance
+        - pairSessionPerformance
+        - entries
+
+    JournalEntryInput:
+      type: object
+      properties:
+        symbol:
+          type: string
+        direction:
+          type: string
+          enum: ["Buy", "Sell"]
+        session:
+          type: string
+        outcome:
+          type: string
+          enum: ["WIN", "LOSS"]
+        targetReached:
+          type: string
+          enum: ["TP1", "TP2", "SL"]
+          description: Which profit target (or stop-loss) the trade reached
+        entry:
+          type: number
+        exit:
+          type: number
+        rrActual:
+          type: number
+        rrPlanned:
+          type: number
+        pips:
+          type: number
+        notes:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+      required:
+        - symbol
+        - direction
+        - session
+        - outcome
+        - targetReached
+        - entry
+        - exit
+        - rrActual
+        - rrPlanned
+        - pips
+        - notes
+
+    Alert:
+      type: object
+      properties:
+        id:
+          type: string
+        symbol:
+          type: string
+        type:
+          type: string
+          enum: ["zone entry", "price reach", "bias change", "signal trigger"]
+        price:
+          type: number
+        description:
+          type: string
+        active:
+          type: boolean
+      required:
+        - id
+        - symbol
+        - type
+        - price
+        - description
+        - active
+
+    AlertInput:
+      type: object
+      properties:
+        symbol:
+          type: string
+        type:
+          type: string
+          enum: ["zone entry", "price reach", "bias change", "signal trigger"]
+        price:
+          type: number
+        description:
+          type: string
+      required:
+        - symbol
+        - type
+        - price
+        - description
+
+    AlertUpdate:
+      type: object
+      properties:
+        active:
+          type: boolean
+      required:
+        - active
+
+    SessionInfo:
+      type: object
+      properties:
+        name:
+          type: string
+        utcRange:
+          type: string
+        isActive:
+          type: boolean
+        pairs:
+          type: array
+          items:
+            type: string
+      required:
+        - name
+        - utcRange
+        - isActive
+        - pairs
+
+    SessionsResult:
+      type: object
+      properties:
+        sessions:
+          type: array
+          items:
+            $ref: "#/components/schemas/SessionInfo"
+        currentSession:
+          type: string
+      required:
+        - sessions
+        - currentSession
+
+    PairScanResult:
+      type: object
+      properties:
+        symbol:
+          type: string
+        zones:
+          type: number
+        signals:
+          type: number
+        alerts:
+          type: number
+        htfBias:
+          type: string
+        session:
+          type: string
+        dataSource:
+          type: string
+          enum: [real, demo, mixed]
+          description: Provenance across all feeds (M15 + D1/H4/H1) used for this pair.
+      required:
+        - symbol
+        - zones
+        - signals
+        - alerts
+        - htfBias
+        - session
+        - dataSource
+
+    ScanSummary:
+      type: object
+      properties:
+        scannedAt:
+          type: string
+        durationMs:
+          type: number
+        pairsScanned:
+          type: number
+        totalSignals:
+          type: number
+        totalAlerts:
+          type: number
+        dataSource:
+          type: string
+          enum: [real, demo, mixed]
+          description: Overall provenance across all scanned pairs.
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/PairScanResult"
+      required:
+        - scannedAt
+        - durationMs
+        - pairsScanned
+        - totalSignals
+        - totalAlerts
+        - dataSource
+        - results
+
+    ScannerStatus:
+      type: object
+      properties:
+        scanning:
+          type: boolean
+        lastScan:
+          oneOf:
+            - $ref: "#/components/schemas/ScanSummary"
+            - type: "null"
+      required:
+        - scanning
+        - lastScan

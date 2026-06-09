@@ -25,6 +25,7 @@ import { RunScanButton } from "../components/run-scan-button";
 import { RefreshingIndicator } from "../components/refreshing-indicator";
 import { useRealOnly } from "../lib/use-real-only";
 import { useSignalSort, type SignalSortOption } from "../lib/use-signal-sort";
+import { useEntryAlerts } from "../lib/use-entry-alerts";
 
 type StatusFilter = "All" | "Active" | "Triggered" | "Hit Tp" | "Hit Sl" | "Cancelled";
 type AlertType = "zone entry" | "price reach" | "bias change" | "signal trigger";
@@ -140,6 +141,9 @@ export default function SignalsAlerts() {
   };
 
   const anyLive = signals.some((s: any) => s.currentPrice !== undefined);
+
+  // Fire browser notification + beep when price enters ≤10 pip entry window.
+  useEntryAlerts(signals as any);
 
   // ── Alerts ───────────────────────────────────────────────────────────────
   const { data: alerts = [], isLoading: alertsLoading, isError: alertsError, refetch: refetchAlerts } = useGetAlerts({

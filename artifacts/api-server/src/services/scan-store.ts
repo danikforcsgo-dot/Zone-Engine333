@@ -94,7 +94,65 @@ export function getSignals(): StoredSignal[] {
 }
 
 export function setScannedSignals(next: StoredSignal[]): void {
-  signals = next;
+  // Preserve terminal statuses (Hit TP / Hit SL / Cancelled) across re-scans
+  // so outcomes set by the price-feed loop are not wiped on the next scan.
+  const prevById = new Map(signals.map((s) => [s.id, s]));
+  signals = next.map((s) => {
+    const prev = prevById.get(s.id);
+    if (
+      prev &&
+      (prev.status === "Hit TP" ||
+        prev.status === "Hit SL" ||
+        prev.status === "Cancelled")
+    ) {
+      return { ...s, status: prev.status };
+    }
+    return s;
+  });
+}
+
+/**
+ * Called every 5 s (from price-feed) to mark signals whose TP1 or SL has been
+ * reached. Status transitions:
+ *   Active/Triggered → Triggered  when price enters the ±5 pip entry band
+ *   Active/Triggered → Hit TP     when price crosses takeProfit1
+ *   Active/Triggered → Hit SL     when price crosses stopLoss
+ *
+ * Terminal statuses (Hit TP / Hit SL / Cancelled) are never overwritten.
+ */
+export function checkSignalOutcomes(prices: Map<string, number>): void {
+  for (const signal of signals) {
+    if (
+      signal.status === "Hit TP" ||
+      signal.status === "Hit SL" ||
+      signal.status === "Cancelled"
+    )
+      continue;
+
+    const price = prices.get(signal.symbol);
+    if (!price || price <= 0) continue;
+
+    const ps = getPipSize(signal.symbol);
+    const entryPips = Math.abs(price - signal.entry) / ps;
+
+    if (signal.direction === "BUY") {
+      if (price <= signal.stopLoss) {
+        signal.status = "Hit SL";
+      } else if (price >= signal.takeProfit1) {
+        signal.status = "Hit TP";
+      } else if (entryPips <= 5 && signal.status === "Active") {
+        signal.status = "Triggered";
+      }
+    } else {
+      if (price >= signal.stopLoss) {
+        signal.status = "Hit SL";
+      } else if (price <= signal.takeProfit1) {
+        signal.status = "Hit TP";
+      } else if (entryPips <= 5 && signal.status === "Active") {
+        signal.status = "Triggered";
+      }
+    }
+  }
 }
 
 export function cancelSignal(id: string): StoredSignal | undefined {

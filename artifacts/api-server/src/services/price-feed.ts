@@ -11,6 +11,7 @@
 // ─────────────────────────────────────────────────────────────────────────
 
 import { logger } from "../lib/logger";
+import { checkSignalOutcomes } from "./scan-store";
 
 const PAIRS = ["EURUSD", "GBPUSD", "USDJPY", "USDCAD", "USDCHF", "AUDUSD", "NZDUSD"];
 
@@ -128,6 +129,10 @@ async function fetchAllPrices(): Promise<void> {
       });
     })
   );
+
+  // After prices update, check if any signals have hit their TP1 or SL.
+  const prices = new Map(PAIRS.map((sym) => [sym, cache.get(sym)?.price ?? 0]));
+  checkSignalOutcomes(prices);
 }
 
 // Initial fetch + refresh every 5 s.

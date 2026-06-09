@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Wifi, Bell, Trash2, Plus, X, Zap } from "lucide-react";
+import { useState, useEffect, useRef } from "react";
+import { Wifi, Bell, Trash2, Plus, X, Zap, RefreshCw } from "lucide-react";
 import {
   useGetSignals,
   useCancelSignal,
@@ -8,9 +8,14 @@ import {
   useDeleteAlert,
   useCreateAlert,
   useGetScannerStatus,
+  useScanAllPairs,
   getGetSignalsQueryKey,
   getGetAlertsQueryKey,
   getGetScannerStatusQueryKey,
+  getGetPairsQueryKey,
+  getGetZonesQueryKey,
+  getGetZoneBacktestStatsQueryKey,
+  type ScannerStatus,
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { DataSourceBadge } from "../components/data-source-badge";
@@ -59,6 +64,7 @@ function proximityClass(pips: number): string {
 
 export default function SignalsAlerts() {
   const queryClient = useQueryClient();
+  const autoScanFired = useRef(false);
 
   // ── Signals ──────────────────────────────────────────────────────────────
   const { data: signals = [], isLoading: signalsLoading, isError: signalsError, refetch: refetchSignals } = useGetSignals({
@@ -66,8 +72,31 @@ export default function SignalsAlerts() {
   });
   const { mutate: cancelSignal } = useCancelSignal();
   const { data: scannerStatus } = useGetScannerStatus({
-    query: { queryKey: getGetScannerStatusQueryKey(), refetchInterval: 10000 },
+    query: { queryKey: getGetScannerStatusQueryKey(), refetchInterval: 5000 },
   });
+  const { mutate: scanAll, isPending: isAutoScanning } = useScanAllPairs();
+
+  // Auto-trigger the first scan on mount if no scan has run yet.
+  useEffect(() => {
+    if (autoScanFired.current) return;
+    if (scannerStatus === undefined) return; // still loading status
+    if (scannerStatus.lastScan !== null) return; // scan already happened
+    autoScanFired.current = true;
+    scanAll(undefined, {
+      onSuccess: (summary) => {
+        queryClient.setQueryData<ScannerStatus>(getGetScannerStatusQueryKey(), {
+          scanning: false,
+          lastScan: summary,
+        });
+        queryClient.invalidateQueries({ queryKey: getGetPairsQueryKey() });
+        queryClient.invalidateQueries({ queryKey: getGetZonesQueryKey() });
+        queryClient.invalidateQueries({ queryKey: getGetSignalsQueryKey() });
+        queryClient.invalidateQueries({ queryKey: getGetAlertsQueryKey() });
+        queryClient.invalidateQueries({ queryKey: getGetScannerStatusQueryKey() });
+        queryClient.invalidateQueries({ queryKey: getGetZoneBacktestStatsQueryKey() });
+      },
+    });
+  }, [scannerStatus, scanAll, queryClient]);
   const overallSource = scannerStatus?.lastScan?.dataSource;
   const sourceBySymbol = new Map(
     (scannerStatus?.lastScan?.results ?? []).map((r) => [r.symbol, r.dataSource]),
@@ -322,9 +351,20 @@ export default function SignalsAlerts() {
                 signals.length === 0 ? (
                   <EmptyState
                     icon={Zap}
-                    title="No signals yet"
-                    hint="Run a scan to generate M15 trade signals."
-                    action={<RunScanButton variant="primary" />}
+                    title={isAutoScanning || scannerStatus?.scanning ? "Scanning markets…" : "No signals yet"}
+                    hint={
+                      isAutoScanning || scannerStatus?.scanning
+                        ? "Analysing all pairs — this takes a few seconds."
+                        : "The scanner runs automatically every minute."
+                    }
+                    action={
+                      isAutoScanning || scannerStatus?.scanning ? (
+                        <div className="flex items-center gap-2 text-xs text-gray-500">
+                          <RefreshCw size={12} className="animate-spin text-blue-400" />
+                          <span className="text-blue-400">Auto-scanning…</span>
+                        </div>
+                      ) : undefined
+                    }
                   />
                 ) : (
                   <EmptyState

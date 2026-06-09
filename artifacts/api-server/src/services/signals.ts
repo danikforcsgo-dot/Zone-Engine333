@@ -272,6 +272,16 @@ export function generateTradingSignals(
       else                   reasons.push("Far from entry −5");
     }
 
+    // ── Liquidity sweep confirmation ──────────────────────────────────────
+    // ICT stop-hunt: price wicks through recent swing extreme then closes back —
+    // smart money absorbed liquidity before the real move. +15 confidence.
+    if (opts.candles && opts.candles.length >= 12) {
+      if (checkLiquiditySweep(opts.candles, zone)) {
+        confidence = Math.min(95, confidence + 15);
+        reasons.push("Liquidity Sweep +15");
+      }
+    }
+
     // Min-confidence floor (cut low-conviction noise)
     if (opts.minConfidence !== undefined && confidence < opts.minConfidence) continue;
 

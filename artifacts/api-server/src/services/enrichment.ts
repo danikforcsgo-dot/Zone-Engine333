@@ -1,6 +1,6 @@
 // ─────────────────────────────────────────
 // ENRICHMENT — session / kill-zone context, confluence scoring,
-// global mitigation check, and final significance filtering.
+// zone freshness (touch count), global mitigation check, significance filter.
 // ─────────────────────────────────────────
 
 import type {
@@ -20,6 +20,15 @@ const KILL_ZONES = [
   { name: "NY Close",           start: 20, end: 23, utcRange: "20:00–23:00 UTC" },
   { name: "Asian Session Open", start: 0,  end: 2,  utcRange: "00:00–02:00 UTC" },
 ];
+
+// Kill zone weights — London and NY opens carry more momentum than closes.
+const KILL_ZONE_WEIGHTS: Record<string, number> = {
+  "London Open":        28,
+  "NY Open":            25,
+  "London Close":       15,
+  "NY Close":           12,
+  "Asian Session Open": 12,
+};
 
 // ─────────────────────────────────────────
 // SESSION / KILL ZONE HELPERS
@@ -50,6 +59,26 @@ export function getKillZones(): KillZoneInfo[] {
 }
 
 // ─────────────────────────────────────────
+// TOUCH COUNT — distinct zone entries since formation
+//
+// Each time price moves from outside the zone range into it, that counts as
+// one touch. Consecutive candles inside the zone are one touch, not several.
+// First test (touchCount = 1) carries no penalty — untested zones (0) are
+// rare during active scanning and treated the same as first-test.
+// ─────────────────────────────────────────
+
+function countTouches(candles: Candle[], priceHigh: number, priceLow: number): number {
+  let count = 0;
+  let inZone = false;
+  for (const c of candles) {
+    const entered = c.low <= priceHigh && c.high >= priceLow;
+    if (entered && !inZone) { count++; inZone = true; }
+    else if (!entered)       { inZone = false; }
+  }
+  return count;
+}
+
+// ─────────────────────────────────────────
 // ENRICH + GLOBAL MITIGATION CHECK
 // ─────────────────────────────────────────
 
@@ -64,8 +93,10 @@ export function enrichZoneAndCheckMitigation(
   let confluence = 0;
   const reasons  = [...zone.reasons];
 
+  // Kill zones — weighted by session importance.
   if (killZones.length > 0) {
-    confluence += 25;
+    const weight = Math.max(...killZones.map(kz => KILL_ZONE_WEIGHTS[kz] ?? 12));
+    confluence += weight;
     reasons.push(`Kill Zone: ${killZones.join(", ")}`);
   }
 
@@ -104,12 +135,27 @@ export function enrichZoneAndCheckMitigation(
 
   if (session.isActive) { confluence += 5; reasons.push(`${session.name} Session`); }
 
-  // ─── Глобальный mitigation check (все свечи после формирования зоны) ───
+  // ─── Candles after zone formation ───────────────────────────────────────
   const afterIdx = candles.findIndex(c => c.timestamp > zone.startTime);
   const checkCandles = afterIdx >= 0 ? candles.slice(afterIdx) : candles.slice(-40);
 
+  // ─── Touch count / freshness ─────────────────────────────────────────────
+  // Count distinct entries into the zone's price range since formation.
+  // Each extra test after the first reduces confluence by 10 (max -30 cap).
+  const hi = zone.priceHigh ?? zone.priceLevel * 1.001;
+  const lo = zone.priceLow  ?? zone.priceLevel * 0.999;
+  const touchCount = countTouches(checkCandles, hi, lo);
+  const freshnessPenalty = Math.min(30, Math.max(0, (touchCount - 1) * 10));
+  if (freshnessPenalty > 0) {
+    confluence = Math.max(0, confluence - freshnessPenalty);
+    reasons.push(`Tested ${touchCount}x (−${freshnessPenalty})`);
+  } else if (touchCount === 0) {
+    reasons.push("Fresh zone (untested)");
+  }
+
+  // ─── Global mitigation check ─────────────────────────────────────────────
   let mitigated        = false;
-  let mitigationTime: number | undefined;
+  let mitigationTime:  number | undefined;
   let mitigationPrice: number | undefined;
 
   for (const c of checkCandles) {
@@ -128,6 +174,7 @@ export function enrichZoneAndCheckMitigation(
 
   return {
     ...zone,
+    touchCount,
     confluenceScore: Math.min(98, Math.round(confluence)),
     probability:     Math.min(95, Math.round(zone.probability + confluence * 0.65)),
     strength:        Math.min(95, Math.round(zone.strength    + confluence * 0.45)),

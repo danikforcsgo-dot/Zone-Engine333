@@ -31,6 +31,10 @@ export interface Zone {
   confluenceScore: number;
   reasons: string[];
   session?: string;
+  /** How many times price has entered this zone's range since formation (0 = untested, fresh). */
+  touchCount?: number;
+  /** True if a higher-timeframe zone overlaps this zone's price range. */
+  mtfConfluence?: boolean;
 }
 
 export interface SwingPoint {

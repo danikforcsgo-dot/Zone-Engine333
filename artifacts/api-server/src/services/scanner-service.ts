@@ -87,6 +87,11 @@ export class ScannerService {
         ]);
         const htf = ZoneEngine.getHTFBiasFromCandles(d1.candles, h4.candles, h1.candles);
 
+        // MTF confluence: compute H4 zones and find which M15 zones overlap.
+        // H4 zones share the same price range as the H4 candles already fetched.
+        const h4Zones = ZoneEngine.calculateZones(symbol, h4.candles, "H4");
+        const mtfOverlapIds = ZoneEngine.findMTFZoneOverlaps(zones, h4Zones);
+
         const tradingSignals = ZoneEngine.generateTradingSignals(
           symbol,
           zones,
@@ -101,6 +106,8 @@ export class ScannerService {
             tp2RR: config.TP2_RR,
             minConfidence: config.SIGNAL_MIN_CONFIDENCE,
             maxDistancePips: config.MAX_SIGNAL_DISTANCE_PIPS,
+            candles: m15.candles,
+            mtfOverlapIds,
           },
         ).slice(0, config.SIGNALS_PER_PAIR);
 

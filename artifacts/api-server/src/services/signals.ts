@@ -11,13 +11,63 @@ import type {
 } from "./zone-engine-types";
 
 // ─────────────────────────────────────────
-// TRADING SIGNALS FROM ZONES
+// CANDLE CONFIRMATION
 //
-// The higher-timeframe read actively shapes the signal: aligned trades are
-// boosted; counter-trend trades are either down-weighted or — when
-// `requireHtfAlignment` is set — dropped entirely. Stop-loss / take-profit are
-// volatility-aware when an ATR is supplied, otherwise they fall back to the
-// legacy zone-range geometry.
+// Checks the last 3 candles for a price-action rejection pattern at the zone
+// boundary. Two patterns accepted:
+//   • Pin bar   — wick ≥ 60 % of total range; body closes in the opposite 40 %.
+//   • Body bar  — strong directional body > 50 % of range (momentum confirmation).
+//
+// Returns the confirmation type string, or null when no pattern is found.
+// ─────────────────────────────────────────
+
+function checkCandleConfirmation(
+  candles: Candle[],
+  zone: Zone,
+): { confirmed: boolean; label: string | null } {
+  if (candles.length < 2) return { confirmed: false, label: null };
+
+  const hi = zone.priceHigh ?? zone.priceLevel * 1.001;
+  const lo = zone.priceLow  ?? zone.priceLevel * 0.999;
+
+  // Walk recent candles newest-first (last 3).
+  const recent = candles.slice(-3).reverse();
+
+  for (const c of recent) {
+    const range = c.high - c.low;
+    if (range < 1e-8) continue;
+
+    // Only candles that actually touch the zone are meaningful.
+    if (c.low > hi || c.high < lo) continue;
+
+    if (zone.side === "bullish") {
+      const lowerWick = Math.min(c.open, c.close) - c.low;
+      // Pin bar: long lower wick, close in top 40 % of range.
+      if (lowerWick / range >= 0.6 && c.close > c.low + range * 0.6) {
+        return { confirmed: true, label: "Bullish Pin Bar" };
+      }
+      // Strong bullish body.
+      if (c.close > c.open && (c.close - c.open) / range > 0.5) {
+        return { confirmed: true, label: "Bullish Body" };
+      }
+    } else {
+      const upperWick = c.high - Math.max(c.open, c.close);
+      // Pin bar: long upper wick, close in bottom 40 % of range.
+      if (upperWick / range >= 0.6 && c.close < c.high - range * 0.6) {
+        return { confirmed: true, label: "Bearish Pin Bar" };
+      }
+      // Strong bearish body.
+      if (c.open > c.close && (c.open - c.close) / range > 0.5) {
+        return { confirmed: true, label: "Bearish Body" };
+      }
+    }
+  }
+
+  return { confirmed: false, label: null };
+}
+
+// ─────────────────────────────────────────
+// TRADING SIGNALS FROM ZONES
 // ─────────────────────────────────────────
 
 export interface SignalOptions {
@@ -36,6 +86,10 @@ export interface SignalOptions {
   maxDistancePips?: number;
   /** Cap on returned signals (default 10). */
   maxResults?: number;
+  /** Recent candles for candle-confirmation check (improvement #3). */
+  candles?: Candle[];
+  /** Zone IDs that overlap with an H4 zone — MTF confluence (improvement #4). */
+  mtfOverlapIds?: Set<string>;
 }
 
 export function generateTradingSignals(
@@ -49,18 +103,17 @@ export function generateTradingSignals(
   // JPY pairs use 0.01 pip size
   const ps = symbol.toUpperCase().includes("JPY") ? 0.01 : pipSize;
   const atr = opts.atr && opts.atr > 0 ? opts.atr : undefined;
-  const slMult = opts.slAtrMult ?? 1.5;
-  const tp1RR = opts.tp1RR ?? 2;
-  const tp2RR = opts.tp2RR ?? 3;
+  const slMult     = opts.slAtrMult ?? 1.5;
+  const tp1RR      = opts.tp1RR ?? 2;
+  const tp2RR      = opts.tp2RR ?? 3;
   const maxDistance = opts.maxDistancePips ?? 200;
-  const maxResults = opts.maxResults ?? 10;
+  const maxResults  = opts.maxResults ?? 10;
   const results: TradingSignal[] = [];
 
   for (const zone of zones) {
     if (zone.mitigated) continue;
 
     // ── Hard multi-timeframe gate ───────────────────────────────────────
-    // Drop trades fighting a decisive HTF bias before doing any risk math.
     if (opts.requireHtfAlignment && htfBias && htfBias !== "ranging") {
       const aligned =
         (htfBias === "bullish" && zone.side === "bullish") ||
@@ -73,7 +126,6 @@ export function generateTradingSignals(
     const lo    = zone.priceLow  ?? entry * 0.9985;
     const range = hi - lo;
 
-    // Risk distance: ATR-based when available, else legacy zone-range geometry.
     const risk = atr
       ? atr * slMult
       : Math.abs(entry - (zone.side === "bullish" ? lo - range * 0.5 : hi + range * 0.5));
@@ -85,12 +137,16 @@ export function generateTradingSignals(
     const rr  = Math.abs(tp1 - entry) / risk;
 
     const distancePips = Math.abs(currentPrice - entry) / ps;
-    if (distancePips > maxDistance) continue; // too far away
+    if (distancePips > maxDistance) continue;
 
-    let confidence = Math.min(95, Math.round(zone.confluenceScore * 0.7 + zone.probability * 0.3));
+    // ── #1 FIX: confidence = confluenceScore directly (no double-count) ──
+    // Previously: confluenceScore * 0.7 + probability * 0.3 overcounted
+    // confluenceScore because probability was already derived from it in
+    // enrichment (probability += confluence * 0.65).
+    let confidence = Math.min(95, zone.confluenceScore);
     const reasons  = [...zone.reasons];
 
-    // Higher-timeframe alignment adjustment (applied when not hard-gated above)
+    // ── HTF alignment adjustment ──────────────────────────────────────────
     if (htfBias && htfBias !== "ranging") {
       const aligned =
         (htfBias === "bullish" && zone.side === "bullish") ||
@@ -102,6 +158,45 @@ export function generateTradingSignals(
         confidence = Math.max(0, confidence - 12);
         reasons.push(`Against HTF ${htfBias}`);
       }
+    }
+
+    // ── #2 Zone freshness bonus ───────────────────────────────────────────
+    // touchCount is set by enrichment; untested (0) or first-test (1) zones
+    // get a freshness bonus; already penalised in enrichment for >1.
+    const touchCount = zone.touchCount ?? 0;
+    if (touchCount === 0) {
+      confidence = Math.min(95, confidence + 6);
+      reasons.push("Fresh zone +6");
+    }
+
+    // ── #3 Candle confirmation ────────────────────────────────────────────
+    if (opts.candles && opts.candles.length >= 2) {
+      const conf = checkCandleConfirmation(opts.candles, zone);
+      if (conf.confirmed) {
+        confidence = Math.min(95, confidence + 12);
+        reasons.push(`${conf.label!} +12`);
+      } else {
+        confidence = Math.max(0, confidence - 8);
+        reasons.push("No confirmation −8");
+      }
+    }
+
+    // ── #4 MTF zone confluence ────────────────────────────────────────────
+    if (opts.mtfOverlapIds?.has(zone.id)) {
+      confidence = Math.min(95, confidence + 20);
+      reasons.push("MTF H4 Confluence +20");
+    }
+
+    // ── #6 Distance-to-entry bonus ───────────────────────────────────────
+    const distanceBonus =
+      distancePips < 20  ? 10 :
+      distancePips < 50  ?  6 :
+      distancePips < 100 ?  3 :
+      distancePips < 150 ?  0 : -5;
+    if (distanceBonus !== 0) {
+      confidence = Math.min(95, Math.max(0, confidence + distanceBonus));
+      if (distanceBonus > 0) reasons.push(`Near entry +${distanceBonus}`);
+      else                   reasons.push("Far from entry −5");
     }
 
     // Min-confidence floor (cut low-conviction noise)
@@ -140,12 +235,6 @@ export function backtestZones(
 ): BacktestResult[] {
   const results: BacktestResult[] = [];
 
-  // JPY pairs use a 0.01 pip size (others 0.0001), so the pip multiplier is
-  // 1 / pipSize: 10000 for 4-decimal pairs, 100 for JPY pairs. Using a
-  // hardcoded 10000 overstates JPY pip results by ~100x.
-  // Pips are an ABSOLUTE price move over the pip size — (exit - entry) / pipSize.
-  // A relative return ((exit - entry) / entry) distorts pairs not priced near
-  // 1.0 (e.g. at USDJPY ~150 a 100-pip move reads as well under 1 pip).
   const pipSize = symbol.toUpperCase().includes("JPY") ? 0.01 : 0.0001;
   const pipMul  = 1 / pipSize;
 
@@ -159,7 +248,6 @@ export function backtestZones(
       ? entry + risk * targetRR
       : entry - risk * targetRR;
 
-    // Свечи ПОСЛЕ формирования зоны
     const afterIdx = candles.findIndex(c => c.timestamp > zone.startTime);
     if (afterIdx === -1) {
       results.push({ zoneId: zone.id, zoneType: zone.type, side: zone.side, triggered: false });
@@ -172,7 +260,6 @@ export function backtestZones(
     let pipsGained = 0;
 
     for (const c of future) {
-      // Вход в зону
       if (!triggered) {
         const touched = zone.side === "bullish"
           ? c.low <= entry && c.high >= entry
@@ -185,7 +272,6 @@ export function backtestZones(
         continue;
       }
 
-      // Проверка SL / TP после входа
       if (zone.side === "bullish") {
         if (c.low <= sl)  { outcome = "loss"; pipsGained = Math.round((sl - entry) * pipMul); break; }
         if (c.high >= tp) { outcome = "win";  pipsGained = Math.round((tp - entry) * pipMul); break; }

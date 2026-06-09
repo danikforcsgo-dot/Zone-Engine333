@@ -55,6 +55,40 @@ import {
 import { backtestZones, generateTradingSignals, toPineScript } from "./signals";
 import type { SignalOptions } from "./signals";
 
+// ─────────────────────────────────────────
+// MTF ZONE OVERLAP DETECTION
+//
+// Returns the set of IDs from `fineZones` (e.g. M15) whose price range
+// overlaps at least one same-side zone in `coarseZones` (e.g. H4).
+// Used to award a +20 confidence bonus when an M15 zone is confirmed by an H4
+// zone in the same price area.
+// ─────────────────────────────────────────
+
+export function findMTFZoneOverlaps(fineZones: Zone[], coarseZones: Zone[]): Set<string> {
+  const overlapping = new Set<string>();
+
+  for (const fine of fineZones) {
+    const fHi = fine.priceHigh ?? fine.priceLevel * 1.001;
+    const fLo = fine.priceLow  ?? fine.priceLevel * 0.999;
+
+    for (const coarse of coarseZones) {
+      if (fine.side !== coarse.side) continue;          // opposite bias = not confluent
+
+      const cHi = coarse.priceHigh ?? coarse.priceLevel * 1.001;
+      const cLo = coarse.priceLow  ?? coarse.priceLevel * 0.999;
+
+      // Standard interval-overlap test: two ranges overlap iff neither is
+      // entirely above or below the other.
+      if (fLo <= cHi && fHi >= cLo) {
+        overlapping.add(fine.id);
+        break; // one match is enough
+      }
+    }
+  }
+
+  return overlapping;
+}
+
 // Re-export all shared types so existing `import { type X } from "./zone-engine"` keeps working.
 export type {
   BacktestResult,
@@ -250,6 +284,15 @@ export class ZoneEngine {
 
   static getKillZones(): KillZoneInfo[] {
     return getKillZones();
+  }
+
+  // ── MTF overlap ─────────────────────────
+  /**
+   * Returns the set of IDs from `fineZones` (e.g. M15) whose price range
+   * overlaps at least one same-side zone in `coarseZones` (e.g. H4).
+   */
+  static findMTFZoneOverlaps(fineZones: Zone[], coarseZones: Zone[]): Set<string> {
+    return findMTFZoneOverlaps(fineZones, coarseZones);
   }
 
   // ── Demo candle generator ───────────────

@@ -44,7 +44,7 @@ const bool = (def: boolean) =>
 
 export const ConfigSchema = z.object({
   // ── Scanner cadence & sizing ──────────────────────────────────────────
-  SCAN_INTERVAL_MINUTES: num(8, { gt: 0 }),
+  SCAN_INTERVAL_MINUTES: num(1, { gt: 0 }),
   // Engine requires >= 80 candles to detect structure.
   M15_CANDLE_COUNT: num(500, { int: true, min: 80 }),
   SIGNALS_PER_PAIR: num(2, { int: true, min: 0 }),

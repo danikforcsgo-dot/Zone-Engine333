@@ -204,18 +204,17 @@ export function generateTradingSignals(
       : Math.abs(entry - (zone.side === "bullish" ? lo - range * 0.5 : hi + range * 0.5));
     if (risk < 1e-8) continue;
 
-    const sl  = zone.side === "bullish" ? entry - risk : entry + risk;
-    const tp1 = zone.side === "bullish" ? entry + risk * tp1RR : entry - risk * tp1RR;
-    const tp2 = zone.side === "bullish" ? entry + risk * tp2RR : entry - risk * tp2RR;
-    const rr  = Math.abs(tp1 - entry) / risk;
+    const sl = zone.side === "bullish" ? entry - risk : entry + risk;
 
     const distancePips = Math.abs(currentPrice - entry) / ps;
     if (distancePips > maxDistance) continue;
 
-    // ── #1 FIX: confidence = confluenceScore directly (no double-count) ──
-    // Previously: confluenceScore * 0.7 + probability * 0.3 overcounted
-    // confluenceScore because probability was already derived from it in
-    // enrichment (probability += confluence * 0.65).
+    // ── Compute full confidence before setting RR targets ─────────────────
+    // RR is assigned dynamically from the final confidence score so that
+    // stronger setups receive more ambitious targets (3R) and weaker ones
+    // get conservative targets (1R).  Confidence must be fully resolved
+    // first so we don't set TP levels before knowing the setup quality.
+
     let confidence = Math.min(95, zone.confluenceScore);
     const reasons  = [...zone.reasons];
 
@@ -233,16 +232,14 @@ export function generateTradingSignals(
       }
     }
 
-    // ── #2 Zone freshness bonus ───────────────────────────────────────────
-    // touchCount is set by enrichment; untested (0) or first-test (1) zones
-    // get a freshness bonus; already penalised in enrichment for >1.
+    // ── Zone freshness bonus ──────────────────────────────────────────────
     const touchCount = zone.touchCount ?? 0;
     if (touchCount === 0) {
       confidence = Math.min(95, confidence + 6);
       reasons.push("Fresh zone +6");
     }
 
-    // ── #3 Candle confirmation ────────────────────────────────────────────
+    // ── Candle confirmation ───────────────────────────────────────────────
     if (opts.candles && opts.candles.length >= 2) {
       const conf = checkCandleConfirmation(opts.candles, zone);
       if (conf.confirmed) {
@@ -254,13 +251,13 @@ export function generateTradingSignals(
       }
     }
 
-    // ── #4 MTF zone confluence ────────────────────────────────────────────
+    // ── MTF zone confluence ───────────────────────────────────────────────
     if (opts.mtfOverlapIds?.has(zone.id)) {
       confidence = Math.min(95, confidence + 20);
       reasons.push("MTF H4 Confluence +20");
     }
 
-    // ── #6 Distance-to-entry bonus ───────────────────────────────────────
+    // ── Distance-to-entry bonus ───────────────────────────────────────────
     const distanceBonus =
       distancePips < 20  ? 10 :
       distancePips < 50  ?  6 :
@@ -273,8 +270,6 @@ export function generateTradingSignals(
     }
 
     // ── Liquidity sweep confirmation ──────────────────────────────────────
-    // ICT stop-hunt: price wicks through recent swing extreme then closes back —
-    // smart money absorbed liquidity before the real move. +15 confidence.
     if (opts.candles && opts.candles.length >= 12) {
       if (checkLiquiditySweep(opts.candles, zone)) {
         confidence = Math.min(95, confidence + 15);
@@ -282,8 +277,19 @@ export function generateTradingSignals(
       }
     }
 
-    // Min-confidence floor (cut low-conviction noise)
+    // ── Min-confidence floor ──────────────────────────────────────────────
     if (opts.minConfidence !== undefined && confidence < opts.minConfidence) continue;
+
+    // ── Dynamic RR: derived from final confidence ─────────────────────────
+    // Strong setup (≥85) → 3R  |  Solid (75–84) → 2R  |  Acceptable (<75) → 1R
+    const dynTp1RR: number =
+      confidence >= 85 ? 3 :
+      confidence >= 75 ? 2 : 1;
+    const dynTp2RR = dynTp1RR + 1;
+
+    const tp1 = zone.side === "bullish" ? entry + risk * dynTp1RR : entry - risk * dynTp1RR;
+    const tp2 = zone.side === "bullish" ? entry + risk * dynTp2RR : entry - risk * dynTp2RR;
+    reasons.push(`RR ${dynTp1RR}`);
 
     results.push({
       id:                 `sig-${zone.id}`,
@@ -294,7 +300,7 @@ export function generateTradingSignals(
       stopLoss:           Math.round(sl    * 100000) / 100000,
       takeProfit1:        Math.round(tp1   * 100000) / 100000,
       takeProfit2:        Math.round(tp2   * 100000) / 100000,
-      riskReward:         Math.round(rr * 10) / 10,
+      riskReward:         dynTp1RR,
       confidence,
       pipDistanceToEntry: Math.round(distancePips),
       session:            zone.session,

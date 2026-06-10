@@ -8,6 +8,7 @@ import Pairs from "@/pages/pairs";
 import Zones from "@/pages/zones";
 import SignalsAlerts from "@/pages/signals-alerts";
 import Journal from "@/pages/journal";
+import PaperBot from "@/pages/paper-bot";
 import Settings from "@/pages/settings";
 import { AppLayout } from "@/components/layout/app-layout";
 
@@ -31,6 +32,7 @@ function Router() {
         <Route path="/signals" component={SignalsAlerts} />
         <Route path="/alerts" component={SignalsAlerts} />
         <Route path="/journal" component={Journal} />
+        <Route path="/paper-bot" component={PaperBot} />
         <Route path="/settings" component={Settings} />
         <Route component={NotFound} />
       </Switch>

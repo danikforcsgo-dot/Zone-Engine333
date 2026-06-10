@@ -1,5 +1,5 @@
 import { Link, useLocation } from "wouter";
-import { Home, TrendingUp, Target, BarChart2, BookOpen, Settings } from "lucide-react";
+import { Home, TrendingUp, Target, BarChart2, BookOpen, Bot, Settings } from "lucide-react";
 import { useGetSessions, getGetSessionsQueryKey } from "@workspace/api-client-react";
 import { cn } from "@/lib/utils";
 import { RefreshingIndicator } from "@/components/refreshing-indicator";
@@ -10,6 +10,7 @@ const navItems = [
   { href: "/zones", label: "Zones", icon: Target },
   { href: "/signals", label: "Signals & Alerts", icon: BarChart2, matches: ["/signals", "/alerts"] },
   { href: "/journal", label: "Journal", icon: BookOpen },
+  { href: "/paper-bot", label: "Paper Bot", icon: Bot },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 

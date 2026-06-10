@@ -33,64 +33,7 @@ export type JournalEntry = {
 };
 
 function createSeedEntries(): JournalEntry[] {
-  return [
-  {
-    id: "j1", symbol: "EURUSD", direction: "Sell" as const, session: "London",
-    outcome: "WIN" as const, targetReached: "TP2" as TargetReached, entry: 1.15420, exit: 1.14680, rrActual: 2.31, rrPlanned: 2.50, pips: 74,
-    notes: "M15 supply zone rejection at 1.1540. Clean BOS on M15. London kill zone entry. Held for 3 candles before momentum.",
-    tags: ["M15", "supply-zone", "bos", "kill-zone", "london"],
-    createdAt: "2026-06-06T09:30:00Z",
-  },
-  {
-    id: "j2", symbol: "GBPUSD", direction: "Buy" as const, session: "London",
-    outcome: "WIN" as const, targetReached: "TP1" as TargetReached, entry: 1.32850, exit: 1.33650, rrActual: 2.00, rrPlanned: 2.00, pips: 80,
-    notes: "M15 demand zone with D1 bullish confluence. FVG filled cleanly. Took TP at 1.3365.",
-    tags: ["M15", "demand-zone", "fvg", "htf-confluence"],
-    createdAt: "2026-06-05T08:45:00Z",
-  },
-  {
-    id: "j3", symbol: "USDJPY", direction: "Buy" as const, session: "Tokyo",
-    outcome: "LOSS" as const, targetReached: "SL" as TargetReached, entry: 160.150, exit: 159.820, rrActual: -1.00, rrPlanned: 2.30, pips: -33,
-    notes: "M15 demand zone broken with strong Tokyo momentum. Need to wait for HTF confirmation before M15 entries.",
-    tags: ["M15", "stop-loss", "tokyo", "lesson"],
-    createdAt: "2026-06-04T02:15:00Z",
-  },
-  {
-    id: "j4", symbol: "AUDUSD", direction: "Sell" as const, session: "Sydney",
-    outcome: "WIN" as const, targetReached: "TP2" as TargetReached, entry: 0.70850, exit: 0.70230, rrActual: 2.58, rrPlanned: 2.60, pips: 62,
-    notes: "M15 supply zone at 0.7085. Sydney session continuation sell. Breaker block confirmed the zone.",
-    tags: ["M15", "supply-zone", "breaker-block", "sydney"],
-    createdAt: "2026-06-03T22:30:00Z",
-  },
-  {
-    id: "j5", symbol: "USDCAD", direction: "Sell" as const, session: "New York",
-    outcome: "WIN" as const, targetReached: "TP1" as TargetReached, entry: 1.39800, exit: 1.39100, rrActual: 2.00, rrPlanned: 2.20, pips: 70,
-    notes: "M15 supply zone with POC at 1.3980. NY open kill zone. Strong rejection, moved 70 pips to TP.",
-    tags: ["M15", "supply-zone", "poc", "new-york"],
-    createdAt: "2026-06-02T14:00:00Z",
-  },
-  {
-    id: "j6", symbol: "GBPUSD", direction: "Sell" as const, session: "London",
-    outcome: "LOSS" as const, targetReached: "SL" as TargetReached, entry: 1.33950, exit: 1.34280, rrActual: -1.00, rrPlanned: 2.50, pips: -33,
-    notes: "M15 supply zone failed — news event blew through. Always check economic calendar before M15 entries.",
-    tags: ["M15", "stop-loss", "london", "news"],
-    createdAt: "2026-06-01T09:00:00Z",
-  },
-  {
-    id: "j7", symbol: "EURUSD", direction: "Buy" as const, session: "London",
-    outcome: "WIN" as const, targetReached: "TP2" as TargetReached, entry: 1.14750, exit: 1.15550, rrActual: 2.29, rrPlanned: 2.40, pips: 80,
-    notes: "M15 demand zone, bullish BOS confirmed. CHOCH on M15 aligned with H4 demand. Held full TP.",
-    tags: ["M15", "demand-zone", "bos", "choch"],
-    createdAt: "2026-05-31T10:00:00Z",
-  },
-  {
-    id: "j8", symbol: "NZDUSD", direction: "Buy" as const, session: "Sydney",
-    outcome: "WIN" as const, targetReached: "TP1" as TargetReached, entry: 0.57800, exit: 0.58300, rrActual: 2.00, rrPlanned: 2.00, pips: 50,
-    notes: "M15 demand zone. Liquidity sweep below equal lows, then BOS. Clean Sydney continuation.",
-    tags: ["M15", "demand-zone", "liquidity-sweep", "sydney"],
-    createdAt: "2026-05-30T21:30:00Z",
-  },
-  ];
+  return [];
 }
 
 let entries: JournalEntry[] = createSeedEntries();

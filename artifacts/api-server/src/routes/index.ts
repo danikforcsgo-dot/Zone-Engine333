@@ -7,6 +7,7 @@ import signalsRouter from "./signals";
 import journalRouter from "./journal";
 import alertsRouter from "./alerts";
 import scannerRouter from "./scanner";
+import paperBotRouter from "./paper-bot";
 
 const router: IRouter = Router();
 
@@ -18,5 +19,6 @@ router.use("/signals", signalsRouter);
 router.use("/journal", journalRouter);
 router.use("/alerts", alertsRouter);
 router.use("/scanner", scannerRouter);
+router.use("/paper-bot", paperBotRouter);
 
 export default router;

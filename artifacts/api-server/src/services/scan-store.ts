@@ -135,21 +135,26 @@ export function checkSignalOutcomes(prices: Map<string, number>): void {
     const ps = getPipSize(signal.symbol);
     const entryPips = Math.abs(price - signal.entry) / ps;
 
-    if (signal.direction === "BUY") {
-      if (price <= signal.stopLoss) {
-        signal.status = "Hit SL";
-      } else if (price >= signal.takeProfit1) {
-        signal.status = "Hit TP";
-      } else if (entryPips <= 5 && signal.status === "Active") {
+    if (signal.status === "Active") {
+      // Move to Triggered only when price enters the ±5 pip entry window.
+      // Never jump straight to Hit TP/SL — the order hasn't filled yet.
+      if (entryPips <= 5) {
         signal.status = "Triggered";
       }
-    } else {
-      if (price >= signal.stopLoss) {
-        signal.status = "Hit SL";
-      } else if (price <= signal.takeProfit1) {
-        signal.status = "Hit TP";
-      } else if (entryPips <= 5 && signal.status === "Active") {
-        signal.status = "Triggered";
+    } else if (signal.status === "Triggered") {
+      // Only evaluate TP/SL outcomes after the order has been triggered.
+      if (signal.direction === "BUY") {
+        if (price <= signal.stopLoss) {
+          signal.status = "Hit SL";
+        } else if (price >= signal.takeProfit1) {
+          signal.status = "Hit TP";
+        }
+      } else {
+        if (price >= signal.stopLoss) {
+          signal.status = "Hit SL";
+        } else if (price <= signal.takeProfit1) {
+          signal.status = "Hit TP";
+        }
       }
     }
   }

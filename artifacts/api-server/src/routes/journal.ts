@@ -95,6 +95,17 @@ function createSeedEntries(): JournalEntry[] {
 
 let entries: JournalEntry[] = createSeedEntries();
 
+/** Programmatically add a journal entry (used by the paper-trading bot). */
+export function addEntry(data: Omit<JournalEntry, "id" | "createdAt">): JournalEntry {
+  const entry: JournalEntry = {
+    id: `bot-${Date.now()}`,
+    ...data,
+    createdAt: new Date().toISOString(),
+  };
+  entries.push(entry);
+  return entry;
+}
+
 /**
  * Test-only helper: restore the in-memory journal to its seed data so route
  * tests can isolate state between cases without bleeding created/deleted rows.

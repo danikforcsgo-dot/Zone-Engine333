@@ -104,12 +104,15 @@ function readSaveError(error: unknown): string {
   return e?.data?.error ?? "Could not save this trade. Please check the entry and try again.";
 }
 
+type SourceFilter = "All" | "Manual" | "Bot";
+
 export default function Journal() {
   const queryClient = useQueryClient();
   const { data, isLoading, isError, refetch } = useGetJournal();
   const { mutate: deleteEntry } = useDeleteJournalEntry();
   const { mutate: createEntry } = useCreateJournalEntry();
   const [showForm, setShowForm] = useState(false);
+  const [sourceFilter, setSourceFilter] = useState<SourceFilter>("All");
   const [form, setForm] = useState({
     symbol: "EURUSD", direction: "Sell" as "Buy" | "Sell",
     session: "London", outcome: "WIN" as "WIN" | "LOSS",
@@ -130,7 +133,14 @@ export default function Journal() {
   const sessionPerf = data?.sessionPerformance ?? [];
   const pairPerf = data?.pairPerformance ?? [];
   const pairSessionPerf = data?.pairSessionPerformance ?? [];
-  const entries = data?.entries ?? [];
+  const allEntries = data?.entries ?? [];
+
+  const isBot = (tags: string[]) => tags.includes("paper-bot");
+  const entries = allEntries.filter(e => {
+    if (sourceFilter === "Bot")    return isBot(e.tags);
+    if (sourceFilter === "Manual") return !isBot(e.tags);
+    return true;
+  });
 
   const handleDelete = (id: string) => {
     deleteEntry({ id }, { onSuccess: () => queryClient.invalidateQueries({ queryKey: ["/api/journal"] }) });
@@ -191,10 +201,23 @@ export default function Journal() {
           <h1 className="text-xl font-semibold text-white">Journal</h1>
           <span className="text-xs px-2 py-0.5 rounded border border-blue-500/40 text-blue-400 font-medium">M15</span>
         </div>
-        <button onClick={() => setShowForm(true)}
-          className="flex items-center gap-2 text-xs px-3 py-2 rounded border border-white/15 text-white hover:bg-white/5 transition-colors">
-          <Plus size={13} /> New Entry
-        </button>
+        <div className="flex items-center gap-2">
+          <div className="flex gap-1">
+            {(["All", "Manual", "Bot"] as SourceFilter[]).map(f => (
+              <button key={f} onClick={() => setSourceFilter(f)}
+                className={`px-3 py-1.5 text-xs rounded transition-colors ${
+                  sourceFilter === f ? "bg-white/15 text-white" : "text-gray-400 hover:text-white hover:bg-white/5"
+                }`}>
+                {f}
+              </button>
+            ))}
+          </div>
+          <div className="w-px h-4 bg-white/10" />
+          <button onClick={() => setShowForm(true)}
+            className="flex items-center gap-2 text-xs px-3 py-2 rounded border border-white/15 text-white hover:bg-white/5 transition-colors">
+            <Plus size={13} /> New Entry
+          </button>
+        </div>
       </div>
 
       {isLoading ? (
@@ -356,6 +379,11 @@ export default function Journal() {
                                 ? "bg-teal-500/15 text-teal-300 border border-teal-500/30"
                                 : "bg-red-500/15 text-red-300 border border-red-500/30"
                           }`}>{entry.targetReached}</span>
+                          {isBot(entry.tags) && (
+                            <span className="text-xs px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-300 border border-purple-500/30 font-medium">
+                              🤖 Bot
+                            </span>
+                          )}
                           <span className="text-xs text-gray-500">{entry.direction} · {entry.session}</span>
                         </div>
                         <p className="text-xs text-gray-400 mt-1.5 max-w-lg">{entry.notes}</p>

@@ -31,9 +31,6 @@ const STALE_AGE_DAYS = 7;
 
 const RR_OPTIONS = RR_OPTION_VALUES;
 const SL_OPTIONS = [
-  { label: "0.1%", value: 0.001 },
-  { label: "0.2%", value: 0.002 },
-  { label: "0.5%", value: 0.005 },
   { label: "1%", value: 0.01 },
 ] as const;
 

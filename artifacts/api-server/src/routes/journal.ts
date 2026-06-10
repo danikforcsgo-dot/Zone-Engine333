@@ -1,13 +1,48 @@
 import { Router } from "express";
 import { z } from "zod";
+import fs from "node:fs";
+import path from "node:path";
 import { CreateJournalEntryBody } from "@workspace/api-zod";
+import { logger } from "../lib/logger";
 
 const router = Router();
 
-// Validation schema for POST /journal. We reuse the generated
-// `CreateJournalEntryBody` (from the OpenAPI spec) so the contract stays the
-// single source of truth, but relax `targetReached` and `notes`: the route
-// fills sensible defaults for those (targetReached from outcome, notes → "").
+// ── persistence ────────────────────────────────────────────────────────────────
+// Entries are written to a JSON file on every mutation so they survive server
+// restarts. The file lives at artifacts/api-server/data/journal.json
+// (relative to process.cwd(), which is the package root at runtime).
+
+const DATA_DIR  = path.join(process.cwd(), "data");
+const DATA_FILE = path.join(DATA_DIR, "journal.json");
+
+function loadFromDisk(): JournalEntry[] {
+  try {
+    const raw = fs.readFileSync(DATA_FILE, "utf8");
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      logger.info({ count: parsed.length, file: DATA_FILE }, "Journal: loaded from disk");
+      return parsed as JournalEntry[];
+    }
+  } catch (err: unknown) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code !== "ENOENT") {
+      logger.warn({ err }, "Journal: could not read data file, starting empty");
+    }
+  }
+  return [];
+}
+
+function saveToDisk(): void {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(DATA_FILE, JSON.stringify(entries, null, 2), "utf8");
+  } catch (err) {
+    logger.warn({ err }, "Journal: could not persist to disk");
+  }
+}
+
+// ── types & schema ─────────────────────────────────────────────────────────────
+
 const JournalEntryInputSchema = CreateJournalEntryBody.extend({
   targetReached: z.enum(["TP1", "TP2", "SL"]).optional(),
   notes: z.string().optional(),
@@ -32,11 +67,9 @@ export type JournalEntry = {
   createdAt: string;
 };
 
-function createSeedEntries(): JournalEntry[] {
-  return [];
-}
+// ── in-memory store (loaded from disk on module init) ──────────────────────────
 
-let entries: JournalEntry[] = createSeedEntries();
+let entries: JournalEntry[] = loadFromDisk();
 
 /** Programmatically add a journal entry (used by the paper-trading bot). */
 export function addEntry(data: Omit<JournalEntry, "id" | "createdAt">): JournalEntry {
@@ -46,6 +79,7 @@ export function addEntry(data: Omit<JournalEntry, "id" | "createdAt">): JournalE
     createdAt: new Date().toISOString(),
   };
   entries.push(entry);
+  saveToDisk();
   return entry;
 }
 
@@ -54,7 +88,7 @@ export function addEntry(data: Omit<JournalEntry, "id" | "createdAt">): JournalE
  * tests can isolate state between cases without bleeding created/deleted rows.
  */
 export function resetEntries(): void {
-  entries = createSeedEntries();
+  entries = [];
 }
 
 export function defaultTargetReached(
@@ -123,8 +157,6 @@ export function computeStats(rows: JournalEntry[] = entries) {
     }))
     .sort((a, b) => b.tp2Rate - a.tp2Rate || b.wins - a.wins || a.symbol.localeCompare(b.symbol));
 
-  // Per-pair × per-session breakdown: for each pair, which session it trades
-  // best and worst in. Only sessions the pair actually traded are compared.
   const symbolSessionMap: Record<string, Record<string, { wins: number; losses: number; tp1Hits: number; tp2Hits: number }>> = {};
   for (const e of rows) {
     if (!symbolSessionMap[e.symbol]) symbolSessionMap[e.symbol] = {};
@@ -153,8 +185,6 @@ export function computeStats(rows: JournalEntry[] = entries) {
           tp2Rate: d.wins > 0 ? Math.round((d.tp2Hits / d.wins) * 100) : 0,
         };
       });
-      // Rank strongest → weakest: win rate, then TP2 rate, then sample size,
-      // then session name for a stable deterministic order.
       sessionStats.sort(
         (a, b) =>
           b.winRate - a.winRate ||
@@ -178,6 +208,8 @@ export function computeStats(rows: JournalEntry[] = entries) {
   return { stats: { winRate, trades, wins, losses, totalPips, avgRR, tp1Hits, tp2Hits, tp1Rate, tp2Rate }, sessionPerformance, pairPerformance, pairSessionPerformance };
 }
 
+// ── routes ─────────────────────────────────────────────────────────────────────
+
 router.get("/", (_req, res) => {
   const { stats, sessionPerformance, pairPerformance, pairSessionPerformance } = computeStats();
   res.json({ stats, sessionPerformance, pairPerformance, pairSessionPerformance, entries: [...entries].reverse() });
@@ -190,7 +222,7 @@ router.post("/", (req, res) => {
     return;
   }
   const body = parsed.data;
-  const entry = {
+  const entry: JournalEntry = {
     id: `j${Date.now()}`,
     symbol: body.symbol,
     direction: body.direction,
@@ -207,6 +239,7 @@ router.post("/", (req, res) => {
     createdAt: new Date().toISOString(),
   };
   entries.push(entry);
+  saveToDisk();
   res.status(201).json(entry);
 });
 
@@ -217,6 +250,7 @@ router.delete("/:id", (req, res) => {
     return;
   }
   entries.splice(idx, 1);
+  saveToDisk();
   res.status(204).send();
 });
 
